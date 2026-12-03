@@ -188,6 +188,57 @@ class TestSeedBatchEndToEnd(unittest.TestCase):
         st400, _ = self._http("POST", "/api/v1/catalog/stage", {"batch_id": "bad", "rows": "not-a-list"})
         self.assertEqual(st400, 400)
 
+    def test_http_backfill_flow_quarantine_idempotency_and_404(self) -> None:
+        # 源回执不存在时补位返回 404。
+        st_miss, miss = self._http("POST", "/api/v1/receipts/TRL-NOPE-0000/backfill", {"at": "2026-12-02T11:20:00Z"})
+        self.assertEqual(st_miss, 404)
+        self.assertTrue(miss["not_found"])
+
+        # 发布一个额外合规品种后签发源回执，保证禁播后有候选补位。
+        rows = [{'item_id': 'SED-807', 'title': '耐旱春播谷子试种包 禾本科M3', 'zone': '谷子科组', 'code': 'ML-DRT-03', 'tags': ['耐旱', '春播', '示范田', '谷子'], 'base_metric': 0.91, 'base_score': 0.88, 'exposure_pos': 3, 'is_new': True, 'window_start': '2026-01-01T00:00:00Z', 'window_end': '2027-04-01T00:00:00Z'}]
+        self._http("POST", "/api/v1/catalog/stage", {"batch_id": "e2e-bf", "rows": rows, "at": "2026-12-02T11:00:00Z"})
+        self._http("POST", "/api/v1/catalog/publish", {"batch_id": "e2e-bf", "expected_generation": 1, "at": "2026-12-02T11:01:00Z"})
+
+        st_q, qr = self._http("POST", "/api/v1/varieties", {'text': '耐旱春玉米包 示范田', 'at': '2026-12-02T10:00:00Z', 'zone': ''})
+        self.assertEqual(st_q, 200)
+        rid = qr["receipt"]["receipt_id"]
+        self.assertIn("SED-801", qr["receipt"]["item_ids"])
+
+        # 检疫改版禁播 SED-801。
+        self._http(
+            "POST",
+            "/api/v1/restrictions",
+            {"item_id": "SED-801", "reason": "SEED_QUARANTINE_EMBARGO", "win_start": "2026-01-01T00:00:00Z", "win_end": "2027-01-01T00:00:00Z", "suspended": True, "at": "2026-12-02T11:02:00Z"},
+        )
+
+        st_bf, bf = self._http("POST", f"/api/v1/receipts/{rid}/backfill", {"at": "2026-12-02T11:20:00Z"})
+        self.assertEqual(st_bf, 200)
+        self.assertFalse(bf["reused"])
+        self.assertNotIn("SED-801", bf["final_item_ids"])
+        self.assertEqual(len(bf["final_item_ids"]), len(bf["original_item_ids"]))
+        self.assertEqual(len(set(bf["final_item_ids"])), len(bf["final_item_ids"]))
+        blocked = [s for s in bf["slots"] if s["original_seed_id"] == "SED-801"][0]
+        self.assertEqual(blocked["vacancy_reason"], "SED_VACANCY_QUARANTINE_BLOCKED")
+        self.assertEqual(blocked["status"], "SED_SLOT_BACKFILLED")
+        # 从补位回执可核对排序后保留与补进的品种。
+        self.assertEqual(sorted(bf["retained_item_ids"] + bf["backfilled_item_ids"]), sorted(bf["final_item_ids"]))
+
+        # 名录与检疫世代未再变：重试不新增补位回执。
+        st_bf2, bf2 = self._http("POST", f"/api/v1/receipts/{rid}/backfill", {"at": "2026-12-02T11:25:00Z"})
+        self.assertEqual(st_bf2, 200)
+        self.assertTrue(bf2["reused"])
+        self.assertEqual(bf2["backfill_id"], bf["backfill_id"])
+
+        st_lst, lst = self._http("GET", f"/api/v1/receipts/{rid}/backfills")
+        self.assertEqual(st_lst, 200)
+        self.assertEqual(len(lst["backfills"]), 1)
+        self.assertEqual(lst["backfills"][0]["backfill_id"], bf["backfill_id"])
+
+        # 路由清单已登记补位端点。
+        _, rt = self._http("GET", "/routes")
+        paths = {r["path"] for r in rt["routes"]}
+        self.assertIn("/api/v1/receipts/<receipt_id>/backfill", paths)
+
 
 if __name__ == "__main__":
     unittest.main()

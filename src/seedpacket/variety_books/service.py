@@ -49,6 +49,29 @@ class SeedBatchCatalogService:
             for r in sed_rows
         ]
 
+    def load_sed_snapshot_items(self, sed_generation: int) -> List[SeedBatchCatalogItem]:
+        """读取指定目录世代的全量快照，供补位回溯已下架/回退品种的原始科属。"""
+        sed_row = self._sed_conn.execute(
+            "SELECT sed_snapshot_json FROM sed_catalog_snapshots WHERE sed_generation = ?",
+            (int(sed_generation),),
+        ).fetchone()
+        if sed_row is None:
+            return []
+        return sed_deserialize_catalog(sed_row[0])
+
+    def load_sed_historical_family_map(self, sed_until_generation: int) -> Dict[str, str]:
+        """聚合不晚于指定世代的全部历史快照，得到品种最近一次登记的科属。"""
+        sed_rows = self._sed_conn.execute(
+            "SELECT sed_generation, sed_snapshot_json FROM sed_catalog_snapshots "
+            "WHERE sed_generation <= ? ORDER BY sed_generation ASC",
+            (int(sed_until_generation),),
+        ).fetchall()
+        sed_family: Dict[str, str] = {}
+        for _sed_gen, sed_blob in sed_rows:
+            for crop_pack in sed_deserialize_catalog(sed_blob):
+                sed_family[crop_pack.seed_id] = crop_pack.crop_family
+        return sed_family
+
     def stage_sed_batch(self, sed_batch_id: str, sed_rows: Sequence[Dict[str, Any]], sed_at: str) -> SeedBatchStageSummary:
         sed_bid = sed_batch_id.strip()
         if not sed_bid:

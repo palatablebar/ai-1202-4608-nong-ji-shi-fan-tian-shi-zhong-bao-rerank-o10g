@@ -57,6 +57,7 @@ def load_sed_baseline_seed(
                 "sed_restriction_rules",
                 "sed_telemetry_feed",
                 "sed_issued_receipts",
+                "sed_backfill_receipts",
                 "sed_runtime_state",
             ):
                 conn.execute(f"DELETE FROM {tbl}")

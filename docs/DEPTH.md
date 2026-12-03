@@ -16,6 +16,7 @@
 | M5 | 墒情观测双时点特征 | 读取双时点合规的田间墒情与发芽率观测并提供兜底。 | `src/seedpacket/soil_moisture_feed/contracts.py`, `src/seedpacket/soil_moisture_feed/field_sensors.py`, `src/seedpacket/soil_moisture_feed/service.py` | `tests/test_soil_moisture_feed.py` |
 | M6 | 科属配额与时效重排 | 通过防溢出校准与最大余额科属配额保证品类覆盖。 | `src/seedpacket/seasonal_reranker/contracts.py`, `src/seedpacket/seasonal_reranker/quota_diversity.py`, `src/seedpacket/seasonal_reranker/service.py` | `tests/test_seasonal_reranker.py` |
 | M7 | 试种申领回执审计 | 签发绑定检疫与名录世代的试种单并拦截过期回读。 | `src/seedpacket/trial_manifest/contracts.py`, `src/seedpacket/trial_manifest/seed_receipt.py`, `src/seedpacket/trial_manifest/service.py` | `tests/test_trial_manifest.py` |
+| M8 | 试种回执空位补位 | 名录回退或检疫禁播更新后按原回执同科优先补位并签发幂等补位回执。 | `src/seedpacket/slot_backfill/contracts.py`, `src/seedpacket/slot_backfill/fill_engine.py`, `src/seedpacket/slot_backfill/service.py` | `tests/test_slot_backfill.py`, `tests/test_slot_backfill_service.py` |
 
 ## 深度陷阱登记表
 
@@ -33,3 +34,7 @@
 | TRAP-50 | 监测实验分组流量配比偏斜（SRM）及异常失败率，超阈值立即触发护栏告警与熔断 | `src/seedpacket/soil_moisture_feed/field_sensors.py` | `tests/test_soil_moisture_feed.py::TestSeedBatchTelemetry::test_srm_guardrail_breach_detection` |
 | TRAP-53 | 上游词典、目录、禁售或遥测任一变更均推进对应世代位并向回执与审计模块实时传播 | `src/seedpacket/trial_manifest/service.py` | `tests/test_trial_manifest.py::TestSeedBatchAudit::test_edition_vector_propagation` |
 | TRAP-54 | 脏查询、空白字符或过期凭据进入请求链时优雅退化并返回清晰可观测状态，不崩溃 | `src/seedpacket/crop_normalizer/service.py` | `tests/test_crop_normalizer.py::TestSeedBatchLexicon::test_dirty_query_graceful_degradation` |
+| TRAP-61 | 检疫/播期窗可见性先于补位召回计算，现行禁播品种在进入候选池前即被拦截，绝不被补进任何空位 | `src/seedpacket/slot_backfill/service.py` | `tests/test_slot_backfill_service.py::TestSeedBatchBackfillService::test_quarantine_blocked_intercepted_before_recall_and_backfilled` |
+| TRAP-62 | 空位仅一个时同科属候选优先，即便其在该田适配排名远落后于别科候选；同科无候选才回退全局排名 | `src/seedpacket/slot_backfill/fill_engine.py` | `tests/test_slot_backfill.py::TestSeedBatchBackfillEngine::test_single_vacancy_prefers_same_family_even_if_ranked_behind` |
+| TRAP-63 | 补位前先锁定全部已领且仍可播的保留品种，前置空位不得偷走后续槽位仍要原位保留的品种 | `src/seedpacket/slot_backfill/fill_engine.py` | `tests/test_slot_backfill.py::TestSeedBatchBackfillEngine::test_backfill_does_not_steal_retained_variety_from_later_slot` |
+| TRAP-64 | 补位回执按源回执+名录世代+检疫世代确定性签发，两维世代均未变时重试回读同一回执，不新增补位 | `src/seedpacket/slot_backfill/service.py` | `tests/test_slot_backfill_service.py::TestSeedBatchBackfillService::test_no_change_backfill_keeps_all_retained_and_is_idempotent` |

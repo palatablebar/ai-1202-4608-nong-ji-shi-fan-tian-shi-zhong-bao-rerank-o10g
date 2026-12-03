@@ -9,6 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Dict, List, Optional, Tuple
 
 from seedpacket.pipeline import (
+    SeedBatchPipelineBackfillNotFoundError,
     SeedBatchPipelineConflictError,
     SeedBatchPipelineStaleReceiptError,
     VarietyTrialPipeline,
@@ -33,6 +34,8 @@ SED_ROUTES: Tuple[Dict[str, str], ...] = (
     {"method": "POST", "path": "/api/v1/breaker/reset", "summary": "重置保护熔断开关"},
     {"method": "GET", "path": "/api/v1/receipts/<receipt_id>", "summary": "核验历史回执是否仍与在线世代一致"},
     {"method": "POST", "path": "/api/v1/receipts/<receipt_id>/feedback", "summary": "提交绑定回执的业务反馈（陈旧回执返回 409）"},
+    {"method": "POST", "path": "/api/v1/receipts/<receipt_id>/backfill", "summary": "名录回退或禁播更新后按原回执同科优先补位并签发补位回执"},
+    {"method": "GET", "path": "/api/v1/receipts/<receipt_id>/backfills", "summary": "列出某原回执已签发的全部补位回执"},
 )
 
 
@@ -154,6 +157,15 @@ class SeedBatchRequestHandler(BaseHTTPRequestHandler):
             self._send_sed_json(HTTPStatus.OK, result)
             return
 
+        if route.startswith("/api/v1/receipts/") and route.endswith("/backfills"):
+            rid = urllib.parse.unquote(route[len("/api/v1/receipts/"):-len("/backfills")])
+            if "/" not in rid and rid:
+                self._send_sed_json(
+                    HTTPStatus.OK,
+                    {"source_receipt_id": rid, "backfills": self._pipe.list_sed_backfills(rid)},
+                )
+                return
+
         if route.startswith("/api/v1/receipts/"):
             rid = urllib.parse.unquote(route[len("/api/v1/receipts/"):])
             if "/" not in rid and rid:
@@ -266,12 +278,25 @@ class SeedBatchRequestHandler(BaseHTTPRequestHandler):
                 self._send_sed_json(HTTPStatus.OK, res)
                 return
 
+            if route.startswith("/api/v1/receipts/") and route.endswith("/backfill"):
+                rid = urllib.parse.unquote(route[len("/api/v1/receipts/"):-len("/backfill")])
+                res = self._pipe.backfill_sed_receipt_slots(
+                    receipt_id=rid,
+                    at=at,
+                    zone=str(body.get("zone", body.get("crop_family", ""))),
+                    user_id=str(body["user_id"]) if body.get("user_id") else None,
+                )
+                self._send_sed_json(HTTPStatus.OK, res)
+                return
+
             self._send_sed_json(
                 HTTPStatus.NOT_FOUND,
                 {"error": "SED_ROUTE_NOT_FOUND", "path": route},
             )
         except SeedBatchPipelineConflictError as exc:
             self._send_sed_json(HTTPStatus.CONFLICT, {"error": str(exc), "conflict": True})
+        except SeedBatchPipelineBackfillNotFoundError as exc:
+            self._send_sed_json(HTTPStatus.NOT_FOUND, {"error": str(exc), "not_found": True})
         except SeedBatchPipelineStaleReceiptError as exc:
             self._send_sed_json(
                 HTTPStatus.CONFLICT,

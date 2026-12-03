@@ -13,6 +13,7 @@ from typing import Any, Dict, Optional, Sequence
 from seedpacket.db_store import AgronomyLedger, resolve_sed_db_path
 from seedpacket.http_app import create_sed_http_server
 from seedpacket.pipeline import (
+    SeedBatchPipelineBackfillNotFoundError,
     SeedBatchPipelineConflictError,
     SeedBatchPipelineStaleReceiptError,
     VarietyTrialPipeline,
@@ -92,6 +93,12 @@ def build_sed_parser() -> argparse.ArgumentParser:
     p_fb.add_argument("--receipt-id", required=True, help="回执编号")
     p_fb.add_argument("--note", default="cli_confirmed", help="反馈备注")
     p_fb.add_argument("--at", default="2026-12-02T11:15:00Z", help="反馈时间戳")
+
+    p_bf = sub.add_parser("backfill", help="名录回退或禁播更新后按原试种回执同科优先补位")
+    p_bf.add_argument("--receipt-id", required=True, help="原试种回执编号")
+    p_bf.add_argument("--at", default="2026-12-02T11:20:00Z", help="补位评估时间戳")
+    p_bf.add_argument("--zone", default="", help="目标业务分区（crop_family）")
+    p_bf.add_argument("--user-id", default=None, help="访问授权用户标识")
 
     return parser
 
@@ -216,7 +223,20 @@ def run_sed_cli(argv: Optional[Sequence[str]] = None) -> int:
             _print_sed_json(pipe.submit_sed_feedback(ns.receipt_id, ns.note, ns.at))
             return 0
 
+        if ns.command == "backfill":
+            out = pipe.backfill_sed_receipt_slots(
+                receipt_id=ns.receipt_id,
+                at=ns.at,
+                zone=ns.zone,
+                user_id=ns.user_id,
+            )
+            _print_sed_json(out)
+            return 0
+
         return 2
+    except SeedBatchPipelineBackfillNotFoundError as exc:
+        _print_sed_json({"error": str(exc)})
+        return 3
     except (SeedBatchPipelineConflictError, SeedBatchPipelineStaleReceiptError, ValueError) as exc:
         _print_sed_json({"error": str(exc)})
         return 2

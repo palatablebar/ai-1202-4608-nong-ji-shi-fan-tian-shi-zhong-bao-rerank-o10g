@@ -20,7 +20,7 @@ def resolve_sed_db_path(explicit_path: Optional[str] = None) -> Path:
 
 
 def _build_sed_schema_statements() -> Tuple[str, ...]:
-    """构造农技示范田试种包重排所需的 9 张业务与版本台账表 DDL。"""
+    """构造农技示范田试种包重排所需的 10 张业务与版本台账表 DDL。"""
     return (
         """
         CREATE TABLE IF NOT EXISTS sed_edition_ledger (
@@ -115,8 +115,25 @@ def _build_sed_schema_statements() -> Tuple[str, ...]:
             sed_updated_at TEXT NOT NULL
         )
         """,
+        """
+        CREATE TABLE IF NOT EXISTS sed_backfill_receipts (
+            sed_backfill_id TEXT PRIMARY KEY,
+            sed_source_receipt_id TEXT NOT NULL,
+            sed_issued_at TEXT NOT NULL,
+            sed_query_text TEXT NOT NULL,
+            sed_cat_generation INTEGER NOT NULL,
+            sed_rest_generation INTEGER NOT NULL,
+            sed_original_ids_json TEXT NOT NULL,
+            sed_retained_ids_json TEXT NOT NULL,
+            sed_backfilled_ids_json TEXT NOT NULL,
+            sed_final_ids_json TEXT NOT NULL,
+            sed_slots_json TEXT NOT NULL,
+            UNIQUE (sed_source_receipt_id, sed_cat_generation, sed_rest_generation)
+        )
+        """,
         "CREATE INDEX IF NOT EXISTS idx_sed_tel_item ON sed_telemetry_feed (seed_id, sed_sampled_at)",
         "CREATE INDEX IF NOT EXISTS idx_sed_rest_item ON sed_restriction_rules (seed_id, sed_is_blocked)",
+        "CREATE INDEX IF NOT EXISTS idx_sed_backfill_source ON sed_backfill_receipts (sed_source_receipt_id)",
     )
 
 
@@ -161,6 +178,7 @@ class AgronomyLedger:
             "restrictions": "sed_restriction_rules",
             "telemetry_points": "sed_telemetry_feed",
             "receipts": "sed_issued_receipts",
+            "backfill_receipts": "sed_backfill_receipts",
         }
         counts: Dict[str, int] = {}
         for label, tbl_name in table_map.items():

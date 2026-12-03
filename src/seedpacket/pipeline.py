@@ -14,6 +14,7 @@ from seedpacket.plot_recall.service import SeedBatchRecallService
 from seedpacket.soil_moisture_feed.service import SeedBatchTelemetryService
 from seedpacket.seasonal_reranker.service import SeedBatchRankerService
 from seedpacket.trial_manifest.service import SeedBatchAuditService, SeedBatchStaleReceiptError
+from seedpacket.slot_backfill.service import SeedBatchBackfillNotFoundError, SeedBatchBackfillService
 
 
 class VarietyTrialPipeline:
@@ -30,6 +31,14 @@ class VarietyTrialPipeline:
         self.sed_telemetry = SeedBatchTelemetryService(conn)
         self.sed_ranker = SeedBatchRankerService(conn)
         self.sed_audit = SeedBatchAuditService(conn)
+        self.sed_backfill = SeedBatchBackfillService(
+            conn,
+            self.sed_lexicon,
+            self.sed_catalog,
+            self.sed_restriction,
+            self.sed_recall,
+            self.sed_audit,
+        )
 
     def read_sed_status(self) -> Dict[str, Any]:
         """汇总数据库模式、表记录数、四维世代与熔断状态。"""
@@ -187,6 +196,28 @@ class VarietyTrialPipeline:
         with self.sed_lock:
             return self.sed_audit.submit_sed_feedback(receipt_id, note, at)
 
+    def backfill_sed_receipt_slots(
+        self,
+        receipt_id: str,
+        at: str,
+        zone: str = "",
+        user_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """名录回退或检疫禁播更新后，按原试种回执执行同科优先的空位补位。"""
+        with self.sed_lock:
+            slip = self.sed_backfill.backfill_sed_receipt(
+                receipt_id,
+                at,
+                sed_zone=zone,
+                sed_user_id=user_id,
+            )
+            return slip.serialize_sed_backfill()
+
+    def list_sed_backfills(self, receipt_id: str) -> List[Dict[str, Any]]:
+        with self.sed_lock:
+            return [b.serialize_sed_backfill() for b in self.sed_backfill.list_sed_backfills_for_receipt(receipt_id)]
+
 
 SeedBatchPipelineConflictError = SeedBatchCatalogConflictError
 SeedBatchPipelineStaleReceiptError = SeedBatchStaleReceiptError
+SeedBatchPipelineBackfillNotFoundError = SeedBatchBackfillNotFoundError

@@ -63,6 +63,12 @@
       "package": "trial_manifest",
       "title": "试种申领回执审计",
       "entry": "receipt/feedback"
+    },
+    {
+      "id": "M8",
+      "package": "slot_backfill",
+      "title": "试种回执空位补位",
+      "entry": "receipt/backfill"
     }
   ]
 }

@@ -21,6 +21,7 @@
 | `sed_restriction_rules` | 禁售/停权独立约束表（不随目录回滚覆盖） | `PRIMARY KEY (seed_id, sed_win_start)` |
 | `sed_telemetry_feed` | 双时点（采样/到达）遥测与实验观测流水 | 索引 `(seed_id, sed_sampled_at)` |
 | `sed_issued_receipts` | 已签发回执与四维世代摘要台账 | `PRIMARY KEY (sed_receipt_id)` |
+| `sed_backfill_receipts` | 按原回执补位的补位回执与逐槽位审计轨迹 | `PRIMARY KEY (sed_backfill_id)`，`UNIQUE (sed_source_receipt_id, sed_cat_generation, sed_rest_generation)` |
 | `sed_runtime_state` | 授权凭据、Schema 版本与熔断开关状态 | `PRIMARY KEY (sed_state_key)` |
 
 ## 3. HTTP API 端点与状态码
@@ -36,6 +37,8 @@
 - `POST /api/v1/restrictions` / `POST /api/v1/grants` / `POST /api/v1/telemetry` → `200 OK`：分别推进 `restriction` / `telemetry` 世代。
 - `GET /api/v1/receipts/<receipt_id>` → `200 OK`（有效） / `409 Conflict`（世代已漂移） / `404 Not Found`。
 - `POST /api/v1/receipts/<receipt_id>/feedback` → `200 OK` / `409 Conflict`（陈旧回执拦截）。
+- `POST /api/v1/receipts/<receipt_id>/backfill` → `200 OK` / `404 Not Found`（源回执不存在）：名录回退或禁播更新后按原试种回执补位，先经现行检疫/播期窗拦截再召回，已领且仍可播品种保留原位，空位同科属优先补进；名录与检疫世代均未变时重试回读同一补位回执。
+- `GET /api/v1/receipts/<receipt_id>/backfills` → `200 OK`：列出某原回执已签发的全部补位回执（含逐槽位保留/补进审计轨迹）。
 
 ## 4. CLI 子命令约定
 
@@ -44,3 +47,4 @@
 - `python3 -m seedpacket rerank-varieties --query "..." [--at ...] [--zone ...]`：执行单次查询并输出结构化 JSON。
 - `python3 -m seedpacket demo-dirty`：一键演示脏查询退化、零结果轨迹与坏行隔离。
 - `python3 -m seedpacket stage / publish / restore / verify-receipt / feedback`：直接从终端验证目录发布、回滚与回执防漂移。
+- `python3 -m seedpacket backfill --receipt-id ... [--at ...] [--zone ...] [--user-id ...]`：按原试种回执执行同科优先空位补位并输出补位回执；源回执不存在时以退出码 3 返回。
